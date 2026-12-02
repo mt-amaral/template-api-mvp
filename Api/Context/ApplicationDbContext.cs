@@ -20,7 +20,6 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<RefreshToken> RefreshToken => Set<RefreshToken>();
     public DbSet<UserSession> UserSession => Set<UserSession>();
     public DbSet<OutboxMessage> OutboxMessage => Set<OutboxMessage>();
-    public DbSet<InboxMessage> InboxMessage => Set<InboxMessage>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
