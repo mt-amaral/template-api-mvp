@@ -66,6 +66,24 @@ Seria interessante criar teste nos principais métodos de serviços.
 Rodar testes:
 **dotnet test**
 
+## Mensageria
+
+A API **só publica**. O processamento das filas fica no projeto `template-consumer-mvp`.
+
+1. O service grava a mensagem no **outbox** (`IOutbox.Enqueue`) junto com `SaveChangesAsync` e responde `202`
+2. O `OutboxPublisher` lê as pendentes e publica no RabbitMQ (exchange default, `routingKey` = nome da fila, `mandatory` + confirmação)
+3. O consumer declara a fila e a dead letter, processa e envia ao backend
+
+Pontos de atenção:
+
+- Suba o consumer antes da primeira publicação. Fila inexistente faz o publish falhar e a mensagem continua pendente no outbox
+- `ConfigApp.EmailQueueName` precisa ser igual a `Consumers:Email:Queue` do consumer
+- O contrato (`Messaging/Contracts`) é copiado no consumer — mudou aqui, muda lá
+- A entrega é at-least-once: o destino final deduplica pelo `MessageId`
+- `RabbitMq:*` da API deve apontar para o mesmo broker do consumer (a API usa só host, porta, usuário e senha, e sempre o vhost `/`). O compose do consumer sobe um RabbitMQ local em portas fora do padrão
+- Mensagens sem rota não travam as demais: o relay tenta primeiro as com menos tentativas
+- Exemplo disponível: `POST api/v1/emails` (`emails.send`)
+
 ## Observações
 
 o objetivo é ser simples e pratico:

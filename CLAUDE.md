@@ -48,6 +48,7 @@ Api/
 ├── Entities/
 │   └── Identity/               # User, Role, RoleClaim
 ├── Mapping/{Area}/             # IEntityTypeConfiguration<T>
+├── Messaging/                  # Contratos, Outbox e publisher RabbitMQ (a API só publica)
 ├── Middleware/                 # ExceptionMiddleware
 ├── Migrations/
 └── Services/
@@ -203,6 +204,7 @@ if (string.IsNullOrWhiteSpace(request.Name))
 |--------------------------------------------|--------|
 | Leitura, atualização, remoção com sucesso  | `200`  |
 | Criação                                    | `201`  |
+| Aceito para processamento assíncrono (fila)| `202`  |
 | Validação de DTO ou regra de negócio       | `400`  |
 | Não autenticado                            | `401`  |
 | Sem permissão (policy)                     | `403`  |
@@ -264,6 +266,23 @@ new(ProductsView, Permission, "Pode visualizar produtos"),
 - `ILogger<T>` injetado; Serilog configurado em `SerilogSetup` (console fora de produção, OTLP em produção)
 - Message template estruturado, não interpolação: `logger.LogInformation("Usuário {UserId} criado", user.Id)`
 - `LogError(ex, ...)` em falha inesperada
+
+---
+
+## Mensageria
+
+- A API **só publica**: `IOutbox.Enqueue(fila, mensagem)` antes do `SaveChangesAsync` (mesma transação) e o `OutboxPublisher` envia ao RabbitMQ
+- A API **não declara fila nem consome** — fila e dead letter são do consumer (`template-consumer-mvp`)
+- Publicação no exchange default (`routingKey` = nome da fila) com `mandatory: true` e confirmação: fila inexistente gera erro e a mensagem continua pendente no outbox
+- Nome da fila em `ConfigApp` (`EmailQueueName`) precisa ser igual a `Consumers:Email:Queue` no `appsettings.json` do consumer
+- Contrato em `Messaging/Contracts/` (`record` que implementa `IMessage`); o consumer mantém uma cópia — mudou aqui, muda lá. O JSON sai em PascalCase (`System.Text.Json` padrão) e o consumer lê sem diferenciar maiúsculas
+- Service que enfileira devolve `202` com o `MessageId`
+- Entrega **at-least-once**: retry do outbox, falha ao marcar como processada e queda do broker podem duplicar; quem recebe deduplica pelo `MessageId`
+- O relay publica primeiro as mensagens com menos tentativas, então mensagens sem rota (fila inexistente) não travam as demais; a falha de rota sai como `LogWarning` de uma linha (`UnroutableMessageException`) e a mensagem segue pendente
+- Cada publicação tem timeout (`ConfigApp.OutboxPublishTimeoutSeconds`); estourou, conta como falha e o relay segue
+- Shutdown no meio do lote: o relay para, não conta falha nas restantes e grava o que já foi publicado (`SaveChangesAsync(CancellationToken.None)`), evitando republicar o lote inteiro
+- `RabbitMq:*` da API deve apontar para o mesmo broker do consumer; a API usa só host, porta, usuário e senha, e sempre o vhost `/`
+- Se a fila `email-send` já existir no broker sem os argumentos de dead letter, o consumer falha com `PRECONDITION_FAILED`: apague a fila uma vez (veja o README do consumer)
 
 ---
 
