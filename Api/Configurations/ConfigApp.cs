@@ -66,6 +66,8 @@ public static class ConfigApp
 
     public static int OutboxPollSeconds = 5;
 
+    public static int OutboxPublishTimeoutSeconds = 30;
+
     // ========== Rate Limiting ==========
 
     // Limites para clientes autenticados

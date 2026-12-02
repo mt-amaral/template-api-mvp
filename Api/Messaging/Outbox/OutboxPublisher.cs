@@ -2,6 +2,7 @@ using System.Text;
 using Api.Configurations;
 using Api.Context;
 using Api.Messaging.Abstractions;
+using Api.Messaging.Exceptions;
 using Microsoft.EntityFrameworkCore;
 
 namespace Api.Messaging.Outbox;
@@ -20,7 +21,7 @@ public class OutboxPublisher(
             {
                 await PublishPendingAsync(stoppingToken);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 logger.LogError(ex, "Erro no relay do outbox");
             }
@@ -37,7 +38,8 @@ public class OutboxPublisher(
 
         var pending = await context.OutboxMessage
             .Where(x => x.ProcessedAtUtc == null)
-            .OrderBy(x => x.Id)
+            .OrderBy(x => x.Attempts)
+            .ThenBy(x => x.Id)
             .Take(ConfigApp.OutboxBatchSize)
             .ToListAsync(ct);
 
@@ -52,6 +54,17 @@ public class OutboxPublisher(
                 await publisher.PublishAsync(message.Queue, message.MessageId, body, ct);
                 message.MarkProcessed();
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (UnroutableMessageException ex)
+            {
+                message.RegisterFailure();
+                logger.LogWarning(
+                    "Mensagem {MessageId} sem rota na fila {Queue} (tentativa {Attempts}). Segue pendente no outbox",
+                    message.MessageId, ex.Queue, message.Attempts);
+            }
             catch (Exception ex)
             {
                 message.RegisterFailure();
@@ -59,6 +72,6 @@ public class OutboxPublisher(
             }
         }
 
-        await context.SaveChangesAsync(ct);
+        await context.SaveChangesAsync(CancellationToken.None);
     }
 }

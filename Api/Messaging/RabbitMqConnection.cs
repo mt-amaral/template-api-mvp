@@ -20,10 +20,10 @@ public sealed class RabbitMqConnection : IAsyncDisposable
         };
     }
 
-    public async Task<IChannel> CreateChannelAsync(CancellationToken ct)
+    public async Task<IChannel> CreateChannelAsync(CreateChannelOptions? options, CancellationToken ct)
     {
         var connection = await GetConnectionAsync(ct);
-        return await connection.CreateChannelAsync(cancellationToken: ct);
+        return await connection.CreateChannelAsync(options, ct);
     }
 
     private async Task<IConnection> GetConnectionAsync(CancellationToken ct)
